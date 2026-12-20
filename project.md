@@ -6,10 +6,9 @@ Nothing in progress.
 
 ## Next up
 
-- Verify on the Windows PC with a real install (branch `feat/p4k-resolver-keybinds`): p4k read
-  (encrypted-entry flag, entry names; if `global.ini`/`defaultProfile.xml` are encrypted, names and
-  default keybinds are simply unavailable), location-name key variants in `core/localization.py`,
-  `defaultProfile.xml` shape and SC key-name spellings in `core/keybinds.py`.
+- App side: subscribe to the new `contract` and `vehicle` feeds and render them.
+- Quantum-travel nav points (`<OM Nav Point Registering>`, new in 5.0) need names
+  from `Data.p4k` — the p4k reader is now on `main`.
 
 - Real app icon artwork, replacing the generated placeholder `.ico`.
 - System tray icon / minimize-to-tray (deliberately cut from the GUI work).
@@ -19,8 +18,10 @@ Nothing in progress.
 - Decision 2026-11-17 (owner): encrypted p4k entries are deliberately not read; the p4k reader has
   no decryption code and raises `P4KError("entry is encrypted; not supported")` for them.
 
-- Built, unverified against a real install: p4k reader, name resolution (`locationName`,
-  notification `@key`), keybind export (`{"type":"keybinds"}`). Tests use synthetic fixtures only.
+- Verified 2026-12-20 on a real SC 5.0 install (Build 13468618): p4k reader, name resolution (`locationName`,
+  notification `@key`), keybind export (`{"type":"keybinds"}`). global.ini and defaultProfile.xml are readable (not
+  encrypted); `Stanton3_Area18` resolves to "Area18"; the export returned 453 bindings with
+  defaults loaded.
 
 - WSS/TLS websocket server with mandatory pairing token, QR pairing, cert pinning.
 - Keyboard injection: letters, digits, punctuation via keyboard layout, named
@@ -39,6 +40,9 @@ Nothing in progress.
   shows notifications instead.
 - Standalone single-file exe via `build_exe.bat` / PyInstaller.
 - Test suite under `tests/`.
+- SC 5.0 (Build 13468618), 2026-12-20: existing feeds verified on a live session;
+  added `contract` (mission type/organization/contact) and `vehicle` (destroyed,
+  insurance claim, `own` via the local GEID read from the log head).
 - Desktop GUI: dark-themed Tkinter window with status, pairing card and QR,
   telemetry state, live activity pane, and a settings panel (port, Game.log
   path, telemetry switch, start-with-Windows). Failures stay on screen with a

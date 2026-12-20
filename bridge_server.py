@@ -841,7 +841,7 @@ def make_handler(token: str | None):
         async def pump() -> None:
             """Forward whitelisted records to this connection until it closes."""
             nonlocal feed_task
-            router = FeedRouter()
+            router = FeedRouter(local_geid=tailer.local_geid)
             limiter_out = _RateLimiter(TELEMETRY_MAX_PER_SECOND)
             # TELEMETRY_HANDOFF §6.1: the initial gameRunning frame is sent at
             # subscribe time (see below); this tracks the transition back to
