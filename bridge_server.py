@@ -78,7 +78,7 @@ from telemetry.parsers import FeedRouter
 from telemetry.session import TelemetrySession
 from telemetry.tailer import LogTailer, default_log_path
 
-PARSER_BUILD = "12344265"   # the build these parsers were verified against
+PARSER_BUILD = "13468618"   # the build these parsers were verified against (SC 5.0, 2026-12-20)
 TELEMETRY_MAX_PER_SECOND = 20   # backstop only; observed peak is well under 2/min
 _log_path_override: Path | None = None
 
