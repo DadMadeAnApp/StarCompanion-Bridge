@@ -1,14 +1,39 @@
 # StarCompanion Bridge — project tracking
 
-## Now
+## Resume here (last session 2026-12-20)
 
-Nothing in progress.
+State: `main` = `v1.1.0` (tag pushed). No other branches, local or remote. Clean tree.
+
+Open threads, in order:
+
+1. **GitHub release for v1.1.0 not created.** The tag exists; no release page and no
+   exe attached. `gh` is not logged in on this PC (`gh auth login` first). Build the
+   exe with `build_exe.bat`, then `gh release create v1.1.0` with the exe attached.
+2. **App work handed off** to the StarCompanion repo:
+   `C:\Github\StarCompanion\docs\bridge\SC5_TELEMETRY_HANDOFF.md` (uncommitted in that
+   repo; the "Repo download" Claude session was messaged). The key app requirement: the
+   bridge rejects a subscribe naming any unknown feed, so the app must fall back to
+   `["notification","context"]` against a v1.0.0 bridge.
+3. **Unverified on 5.0:** `<CMissionLogEntry::UpdateActiveObjective>` never fired in
+   the 2026-12-20 session (objective text still arrives via notifications). `vehicle`
+   levels (`levelFrom`/`levelTo`) observed only as `0 -> 2`; the meaning of level 1 is
+   unconfirmed. `contract.kind` observed only as `MissionAccept`. A longer session
+   (complete or fail a contract, get your own ship destroyed) would confirm all three.
+4. **Quantum-travel nav points** (`<OM Nav Point Registering>`, new in 5.0) carry only
+   internal ids. They might be resolvable with the p4k reader; not investigated.
+
+Dev notes:
+
+- The system Python (3.14) has no `pytest` or app deps, so 7 to 9 test modules fail to
+  import there. Run the suite in a venv:
+  `python -m venv .venv && .venv\Scripts\pip install pytest websockets pynput cryptography qrcode zstandard pillow && .venv\Scripts\python -m pytest -q tests`
+  (333 passed, 2 skipped on 2026-12-20).
+- Live install: `F:\Robert Space Industries\StarCitizen\LIVE` (Game.log, Data.p4k,
+  logbackups). Another copy exists at `E:\Gaming\StarCitizen` with no logs.
+- Remote history was rewritten (found 2026-12-20; apparently to strip AI trailers). Older clones are
+  diverged; reset them to `origin/main` rather than pulling.
 
 ## Next up
-
-- App side: subscribe to the new `contract` and `vehicle` feeds and render them.
-- Quantum-travel nav points (`<OM Nav Point Registering>`, new in 5.0) need names
-  from `Data.p4k` — the p4k reader is now on `main`.
 
 - Real app icon artwork, replacing the generated placeholder `.ico`.
 - System tray icon / minimize-to-tray (deliberately cut from the GUI work).
