@@ -42,6 +42,21 @@ class TailerTests(unittest.TestCase):
         t = tailer.LogTailer(self.path)
         self.assertEqual(t.game_build, "12344265")
 
+    def test_local_geid_is_none_without_a_login_line(self):
+        self.assertIsNone(tailer.LogTailer(self.path).local_geid)
+
+    def test_reads_the_local_geid_from_the_login_line_past_the_header(self):
+        with self.path.open("a", encoding="utf-8") as fh:
+            for i in range(300):
+                fh.write(f"<2026-12-20T16:27:0{i % 10}.000Z> [Notice] <Filler> line {i}\n")
+            fh.write(
+                "<2026-12-20T16:27:15.404Z> [Notice] <AccountLoginCharacterStatus_Character> "
+                "Character: createdAt 1 - updatedAt 2 - geid 200000000001 - accountId 1 - name P\n"
+            )
+        t = tailer.LogTailer(self.path)
+        self.assertEqual(t.local_geid, "200000000001")
+        self.assertEqual(t.game_build, "12344265")
+
     def test_yields_records_appended_after_start(self):
         def append():
             with self.path.open("a", encoding="utf-8") as fh:

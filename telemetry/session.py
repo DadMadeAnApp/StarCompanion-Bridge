@@ -5,7 +5,9 @@ resubscribe. Kept apart from the socket so it tests without one.
 """
 from __future__ import annotations
 
-FEEDS = ("mission", "notification", "context")
+# "contract" and "vehicle" were added for SC 5.0. Opt-in: a client that never
+# names them gets exactly the frames it did before.
+FEEDS = ("mission", "notification", "context", "contract", "vehicle")
 
 
 class TelemetrySession:

@@ -14,6 +14,13 @@ class SubscribeTests(unittest.TestCase):
         self.assertEqual(ack["gameBuild"], "12344265")
         self.assertEqual(ack["parserBuild"], "12344265")
 
+    def test_the_sc5_feeds_can_be_subscribed(self):
+        session = TelemetrySession(game_build="13468618", parser_build="13468618")
+        ack = session.subscribe(["contract", "vehicle"], req_id=3)
+        self.assertTrue(ack["ok"])
+        self.assertIsNotNone(session.next_frame("vehicle", {"kind": "insuranceClaim"}, ts="t"))
+        self.assertIsNone(session.next_frame("mission", {"text": "a"}, ts="t"))
+
     def test_unknown_feeds_are_rejected(self):
         session = TelemetrySession(game_build="1", parser_build="1")
         ack = session.subscribe(["mission", "inventory"], req_id=7)

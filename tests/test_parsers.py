@@ -477,3 +477,131 @@ class RealBuildMissionFlowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- SC 5.0 (Build 13468618) records, captured 2026-12-20 from a live session.
+# Player handles and GEIDs are replaced with placeholders; the shape is verbatim.
+LOCAL_GEID = "200000000001"
+OTHER_GEID = "200000000002"
+
+CHARACTER_LOGIN = (
+    "<2026-12-20T16:27:15.404Z> [Notice] <AccountLoginCharacterStatus_Character> Character: "
+    "createdAt 1797617199336 - updatedAt 1797617199689 - geid " + LOCAL_GEID + " - accountId 1 - "
+    "name PilotOne - state STATE_CURRENT [Team_GameServices][Login]"
+)
+COMMS_ACCEPT = (
+    "<2026-12-20T16:39:52.014Z> [Notice] <CommsNotifications> SendCommsNotification "
+    "+Missions.Organization.BountyHunterGuild.AgnorKent,Missions.Organization.BountyHunterGuild,"
+    "Missions.MissionType.Bounty,Missions.MissionType.Generic,Missions.CommsNotifications.MissionAccept"
+    " - [36772b07-2e11-41ba-b40f-02e71ba2b7b2] - Mission: [24793ceb-618e-4fe4-98cc-945511691604],"
+    " Player: PilotOne[" + LOCAL_GEID + "] [Team_MissionFeatures][Missions]"
+)
+
+
+def vehicle_destroyed(owner: str, killer: str = "PilotTwo", reason: str = "Collision",
+                      before: int = 0, after: int = 2) -> str:
+    return (
+        "<2026-12-20T16:38:36.370Z> [Notice] <Vehicle Destroyed> Vehicle "
+        "'DRAK_Marauder_1008936878908' [1008936878908] class 'DRAK_Marauder' "
+        f"(owner player [{owner}], driver [0]) destroyed: reason [{reason}] level [{before}] -> [{after}] "
+        f"flags [4066] killer '{killer}' [{owner}] authority [0] [Team_CGP4][Vehicle]"
+    )
+
+
+CLAIM_SENT = (
+    "<2026-12-20T16:38:53.159Z> [Notice] <Claim request sent> Sending claim request "
+    "[4758b327-eacc-ee07-84ac-5a424c12aea8] to server for entitlement "
+    "[urn:sc:platform:entitlement:uuid:f84a64c6-50c1-5fe2-a2ae-556d17ea4be0]. Expedited: 1 "
+    "[Team_GameServices][ASOP][Entitlement][Insurance]"
+)
+
+
+class ContractTests(unittest.TestCase):
+
+    def test_reads_type_organization_contact_and_kind(self):
+        self.assertEqual(parsers.parse_comms_notification(COMMS_ACCEPT), {
+            "missionId": "24793ceb-618e-4fe4-98cc-945511691604",
+            "kind": "MissionAccept",
+            "types": ["Bounty", "Generic"],
+            "organization": "BountyHunterGuild",
+            "contact": "AgnorKent",
+        })
+
+    def test_never_publishes_the_player(self):
+        event = parsers.parse_comms_notification(COMMS_ACCEPT)
+        self.assertNotIn("PilotOne", repr(event))
+        self.assertNotIn(LOCAL_GEID, repr(event))
+
+    def test_missing_tags_become_empty_not_an_error(self):
+        record = COMMS_ACCEPT.replace(
+            "+Missions.Organization.BountyHunterGuild.AgnorKent,Missions.Organization.BountyHunterGuild,"
+            "Missions.MissionType.Bounty,Missions.MissionType.Generic,", "+"
+        )
+        event = parsers.parse_comms_notification(record)
+        self.assertEqual(event["types"], [])
+        self.assertIsNone(event["organization"])
+        self.assertIsNone(event["contact"])
+        self.assertEqual(event["kind"], "MissionAccept")
+
+    def test_a_line_without_a_mission_is_ignored(self):
+        self.assertIsNone(parsers.parse_comms_notification(
+            "<2026-12-20T16:39:52.014Z> [Notice] <CommsNotifications> something else entirely"
+        ))
+
+
+class VehicleTests(unittest.TestCase):
+
+    def test_reads_class_reason_and_levels(self):
+        event = parsers.parse_vehicle_destroyed(vehicle_destroyed(OTHER_GEID), local_geid=None)
+        self.assertEqual(event, {
+            "kind": "destroyed",
+            "vehicleClass": "DRAK_Marauder",
+            "reason": "Collision",
+            "levelFrom": 0,
+            "levelTo": 2,
+            "own": None,
+        })
+
+    def test_own_is_true_only_when_the_owner_is_the_local_player(self):
+        mine = parsers.parse_vehicle_destroyed(vehicle_destroyed(LOCAL_GEID), local_geid=LOCAL_GEID)
+        theirs = parsers.parse_vehicle_destroyed(vehicle_destroyed(OTHER_GEID), local_geid=LOCAL_GEID)
+        self.assertTrue(mine["own"])
+        self.assertFalse(theirs["own"])
+
+    def test_never_publishes_the_killer_or_any_geid(self):
+        event = parsers.parse_vehicle_destroyed(vehicle_destroyed(OTHER_GEID), local_geid=LOCAL_GEID)
+        text = repr(event)
+        self.assertNotIn("PilotTwo", text)
+        self.assertNotIn(OTHER_GEID, text)
+        self.assertNotIn(LOCAL_GEID, text)
+        self.assertNotIn("1008936878908", text)
+
+    def test_reads_an_insurance_claim(self):
+        self.assertEqual(parsers.parse_insurance_claim(CLAIM_SENT),
+                         {"kind": "insuranceClaim", "expedited": True})
+
+    def test_reads_the_local_geid_from_the_character_login(self):
+        self.assertEqual(parsers.parse_local_geid(CHARACTER_LOGIN), LOCAL_GEID)
+        self.assertIsNone(parsers.parse_local_geid(COMMS_ACCEPT))
+
+
+class Sc5RoutingTests(unittest.TestCase):
+
+    def test_routes_the_new_tags_to_their_feeds(self):
+        router = parsers.FeedRouter()
+        self.assertEqual(router.route(COMMS_ACCEPT)[0][0], "contract")
+        self.assertEqual(router.route(vehicle_destroyed(OTHER_GEID))[0][0], "vehicle")
+        self.assertEqual(router.route(CLAIM_SENT)[0][0], "vehicle")
+
+    def test_the_login_record_is_learned_not_published(self):
+        router = parsers.FeedRouter()
+        self.assertEqual(router.route(CHARACTER_LOGIN), [])
+        [(feed, event)] = router.route(vehicle_destroyed(LOCAL_GEID))
+        self.assertTrue(event["own"])
+
+    def test_a_seeded_geid_marks_own_vehicles(self):
+        router = parsers.FeedRouter(local_geid=LOCAL_GEID)
+        [(_, mine)] = router.route(vehicle_destroyed(LOCAL_GEID))
+        [(_, theirs)] = router.route(vehicle_destroyed(OTHER_GEID))
+        self.assertTrue(mine["own"])
+        self.assertFalse(theirs["own"])

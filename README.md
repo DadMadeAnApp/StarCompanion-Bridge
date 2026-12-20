@@ -103,8 +103,19 @@ out by its own stale sockets.
 
 ## Live telemetry
 
-The bridge can tail Star Citizen's `Game.log` and forward three feeds to the app: mission
-objectives, HUD notifications, and location context.
+The bridge can tail Star Citizen's `Game.log` and forward five feeds to the app: mission
+objectives, HUD notifications, location context, and — since SC 5.0 — `contract` and
+`vehicle`.
+
+| Feed | Event | Source tag |
+|---|---|---|
+| `contract` | `{missionId, kind, types, organization, contact}` — e.g. `MissionAccept`, `["Bounty","Generic"]`, `BountyHunterGuild`, `AgnorKent`. Joins the "Contract Accepted:" notification on `missionId`. | `<CommsNotifications>` |
+| `vehicle` | `{kind:"destroyed", vehicleClass, reason, levelFrom, levelTo, own}` — levels are the game's raw values; `own` is `null` until the local character is known. Fires for nearby vehicles too, not just yours. | `<Vehicle Destroyed>` |
+| `vehicle` | `{kind:"insuranceClaim", expedited}` | `<Claim request sent>` |
+
+Both new feeds are opt-in: a client that subscribes only to the original three gets exactly
+the frames it did before. Verified against a live 5.0 session (Build 13468618) on 2026-12-20.
+The killer's handle, every GEID, and claim/entitlement ids are read locally and never sent.
 
 **Verified against a running game on 2026-08-13** (Build 12344265 / SC 4.9.188): notifications
 and location context match what a live session logs, and reach the app. **Mission objectives
@@ -124,7 +135,7 @@ all.
 under `logbackups\`.
 
 **Read-only, local-only**: the bridge never writes to `Game.log`, and nothing it reads is
-uploaded anywhere — the three feeds go only to the app connected over your local network.
+uploaded anywhere — the feeds go only to the app connected over your local network.
 
 **Privacy**: the account id and character GEID are stripped before a frame ever leaves the
 machine. If you ever see either value in a frame, that's a bug — please report it.

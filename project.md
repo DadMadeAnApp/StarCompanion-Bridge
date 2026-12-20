@@ -6,6 +6,10 @@ Nothing in progress.
 
 ## Next up
 
+- App side: subscribe to the new `contract` and `vehicle` feeds and render them.
+- Quantum-travel nav points (`<OM Nav Point Registering>`, new in 5.0) need names
+  from `Data.p4k` — revisit once `feat/p4k-resolver-keybinds` lands.
+
 - Real app icon artwork, replacing the generated placeholder `.ico`.
 - System tray icon / minimize-to-tray (deliberately cut from the GUI work).
 
@@ -28,6 +32,9 @@ Nothing in progress.
   shows notifications instead.
 - Standalone single-file exe via `build_exe.bat` / PyInstaller.
 - Test suite under `tests/`.
+- SC 5.0 (Build 13468618), 2026-12-20: existing feeds verified on a live session;
+  added `contract` (mission type/organization/contact) and `vehicle` (destroyed,
+  insurance claim, `own` via the local GEID read from the log head).
 - Desktop GUI: dark-themed Tkinter window with status, pairing card and QR,
   telemetry state, live activity pane, and a settings panel (port, Game.log
   path, telemetry switch, start-with-Windows). Failures stay on screen with a

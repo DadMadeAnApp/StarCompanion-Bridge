@@ -200,7 +200,106 @@ TAG_MISSION_UPSERT = "<ObjectiveUpserted>"
 TAG_MISSION_TEXT = "<CMissionLogEntry::UpdateActiveObjective>"
 TAG_NOTIFICATION = "<SHUDEvent_OnNotification>"
 TAG_LOCATION = "<RequestLocationInventory>"
-WHITELIST = (TAG_MISSION_UPSERT, TAG_MISSION_TEXT, TAG_NOTIFICATION, TAG_LOCATION)
+# First seen on SC 5.0 / Build(13468618), 2026-12-20.
+TAG_COMMS = "<CommsNotifications>"
+TAG_VEHICLE_DESTROYED = "<Vehicle Destroyed>"
+TAG_INSURANCE_CLAIM = "<Claim request sent>"
+# Read for the local player's GEID only; never forwarded.
+TAG_CHARACTER_LOGIN = "<AccountLoginCharacterStatus_Character>"
+WHITELIST = (
+    TAG_MISSION_UPSERT, TAG_MISSION_TEXT, TAG_NOTIFICATION, TAG_LOCATION,
+    TAG_COMMS, TAG_VEHICLE_DESTROYED, TAG_INSURANCE_CLAIM, TAG_CHARACTER_LOGIN,
+)
+
+# `+tag,tag,… - [comms id] - Mission: [id]`. The tag list names the contract's
+# giver and type; the trailing `Player: name[geid]` is deliberately not read.
+_COMMS = re.compile(
+    r"<CommsNotifications> SendCommsNotification \+(?P<tags>[^ ]*)"
+    r".*?Mission: \[(?P<mission>[0-9a-f-]+)\]",
+    re.DOTALL,
+)
+_ORG_PREFIX = "Missions.Organization."
+_TYPE_PREFIX = "Missions.MissionType."
+_KIND_PREFIX = "Missions.CommsNotifications."
+
+
+def parse_comms_notification(record: str) -> dict | None:
+    """Contract metadata the HUD notification lacks: type, giver, and event kind.
+
+    On 5.0 one of these fires on accept (`MissionAccept`) beside the existing
+    "Contract Accepted:" notification and shares its MissionId, so the app can
+    join the two. Organization tags come as both `Org` and `Org.Contact`; the
+    shortest is the organization, and a longer one names the contact.
+    """
+    m = _COMMS.search(record)
+    if not m:
+        return None
+    tags = [t for t in m.group("tags").split(",") if t]
+    orgs = [t[len(_ORG_PREFIX):] for t in tags if t.startswith(_ORG_PREFIX)]
+    organization = min(orgs, key=len) if orgs else None
+    contact = next(
+        (o[len(organization) + 1:] for o in orgs
+         if organization and o.startswith(organization + ".")),
+        None,
+    )
+    kind = next((t[len(_KIND_PREFIX):] for t in tags if t.startswith(_KIND_PREFIX)), None)
+    return {
+        "missionId": m.group("mission"),
+        "kind": kind,
+        "types": [t[len(_TYPE_PREFIX):] for t in tags if t.startswith(_TYPE_PREFIX)],
+        "organization": organization,
+        "contact": contact,
+    }
+
+
+# Logged for every vehicle the client knows about, not just the player's own —
+# on 5.0 a stranger's Marauder crashing nearby produced one. `own` comes from
+# comparing the owner GEID to the local player's; the GEIDs, the vehicle's
+# entity id, and the killer's handle are never published.
+_VEHICLE_DESTROYED = re.compile(
+    r"<Vehicle Destroyed> Vehicle '[^']*' \[\d+\] class '(?P<cls>[^']+)'"
+    r" \(owner player \[(?P<owner>\d+)\].*?\) destroyed: reason \[(?P<reason>[^\]]*)\]"
+    r" level \[(?P<before>\d+)\] -> \[(?P<after>\d+)\]",
+    re.DOTALL,
+)
+
+
+def parse_vehicle_destroyed(record: str, local_geid: str | None) -> dict | None:
+    """Vehicle damage-state change. `own` is None while the local GEID is unknown.
+
+    Levels are the game's raw values, published as-is rather than named.
+    """
+    m = _VEHICLE_DESTROYED.search(record)
+    if not m:
+        return None
+    return {
+        "kind": "destroyed",
+        "vehicleClass": m.group("cls"),
+        "reason": m.group("reason"),
+        "levelFrom": int(m.group("before")),
+        "levelTo": int(m.group("after")),
+        "own": None if local_geid is None else m.group("owner") == local_geid,
+    }
+
+
+_INSURANCE_CLAIM = re.compile(r"<Claim request sent> .*?Expedited: (?P<expedited>[01])", re.DOTALL)
+
+
+def parse_insurance_claim(record: str) -> dict | None:
+    """The player filed an insurance claim. Claim and entitlement ids stay local."""
+    m = _INSURANCE_CLAIM.search(record)
+    if not m:
+        return None
+    return {"kind": "insuranceClaim", "expedited": m.group("expedited") == "1"}
+
+
+_LOCAL_GEID = re.compile(r"<AccountLoginCharacterStatus_Character> .*?- geid (?P<geid>\d+)", re.DOTALL)
+
+
+def parse_local_geid(record: str) -> str | None:
+    """The local character's GEID, used only to decide `own`. Never published."""
+    m = _LOCAL_GEID.search(record)
+    return m.group("geid") if m else None
 
 
 def parse_location(record: str) -> dict | None:
@@ -379,8 +478,12 @@ class FeedRouter:
     between a missing notification and a permanently empty objective list.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, local_geid: str | None = None) -> None:
         self._objectives = ObjectiveTable()
+        # Seeded from the log head by the tailer (the login line is long past
+        # when a client subscribes mid-session), and relearned from the stream
+        # when the game restarts under a running bridge.
+        self._local_geid = local_geid
 
     def route(self, record: str) -> list[tuple[str, dict]]:
         if TAG_MISSION_UPSERT in record or TAG_MISSION_TEXT in record:
@@ -407,4 +510,15 @@ class FeedRouter:
         if TAG_LOCATION in record:
             event = parse_location(record)
             return [("context", event)] if event else []
+        if TAG_COMMS in record:
+            event = parse_comms_notification(record)
+            return [("contract", event)] if event else []
+        if TAG_VEHICLE_DESTROYED in record:
+            event = parse_vehicle_destroyed(record, self._local_geid)
+            return [("vehicle", event)] if event else []
+        if TAG_INSURANCE_CLAIM in record:
+            event = parse_insurance_claim(record)
+            return [("vehicle", event)] if event else []
+        if TAG_CHARACTER_LOGIN in record:
+            self._local_geid = parse_local_geid(record) or self._local_geid
         return []

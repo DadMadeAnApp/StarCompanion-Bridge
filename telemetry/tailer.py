@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import AsyncIterator, Iterator
 
-from telemetry.parsers import RECORD_START, parse_build
+from telemetry.parsers import RECORD_START, parse_build, parse_local_geid
 
 # CIG's own folder is "Roberts Space Industries", but real installs in the wild
 # also carry the singular "Robert Space Industries" (the reference machine's F:
@@ -27,6 +27,9 @@ _INSTALL_PARENTS = ("Roberts Space Industries", "Robert Space Industries")
 
 # LIVE first: it's what a player is almost always running, and preferring a
 # stale PTU log over a live one would tail a file nothing is writing.
+# Far enough to reach the login line (~line 270) with room to spare.
+_HEADER_SCAN_LINES = 2000
+
 _CHANNELS = ("LIVE", "PTU", "EPTU", "TECH-PREVIEW", "HOTFIX")
 
 # Prefixes under a drive root where the install parent commonly sits. "" covers
@@ -147,20 +150,32 @@ class LogTailer:
         self.path = Path(path)
         self.poll_interval = poll_interval
         self.game_build: str | None = None
+        self.local_geid: str | None = None
         self._last_event = 0.0
         self._read_header()
 
     def _read_header(self) -> None:
+        """Build from the first lines; the local GEID from the login line.
+
+        The login line sits around line 270 on every build seen (4.x and 5.0),
+        long before a client subscribes, and watch() starts at the end of the
+        file — so it is read here or not at all. The GEID decides the vehicle
+        feed's `own` flag and is never published.
+        """
+        self.game_build = None
+        self.local_geid = None
         with contextlib.suppress(OSError):
             with self.path.open("rb") as fh:
-                for _ in range(20):
+                for index in range(_HEADER_SCAN_LINES):
                     raw = fh.readline()
                     if not raw:
                         break
                     line = raw.decode("utf-8", errors="replace")
-                    build = parse_build(line)
-                    if build:
-                        self.game_build = build
+                    if index < 20 and self.game_build is None:
+                        self.game_build = parse_build(line)
+                    if self.local_geid is None:
+                        self.local_geid = parse_local_geid(line)
+                    if self.game_build and self.local_geid:
                         return
 
     def probe(self) -> None:
